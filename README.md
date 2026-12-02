@@ -1,167 +1,39 @@
 # AutoTikTok Repost
 
-A self-hosted Telegram bot that shares one TikTok video per day with each selected contact and reports the streak visible in each TikTok conversation. The bot, scheduler handler and browser controller are written in Rust. Cloud Run starts the service on request and can scale to zero between requests.
+Самостоятельно хостимый Telegram-бот на Rust. Раз в день он отправляет один и тот же ролик TikTok выбранным контактам, проверяет отправку в истории переписки и показывает серию, которую видит в веб-версии TikTok.
 
-**Status:** The browser flow requires selectors from your logged-in TikTok web UI. The included selector file shows the required structure with placeholder values. Support for reading streaks and verifying shared videos in the live web UI must be checked with your own account before enabling delivery.
+Для запуска нужны [хост и настройки](REQUIREMENTS.md), свой Telegram-бот и доступ к TikTok Messages в браузере. Для работы с кодом есть отдельный [гайд для агента](AGENTS.md).
 
-Start with the [host and configuration requirements](REQUIREMENTS.md), then choose [Docker on a VPS](#deploy-to-a-vps-with-docker) or [Google Cloud Run](#deploy-on-google-cloud). Coding agents should read [AGENTS.md](AGENTS.md).
+## Как это работает
 
-## What it does
+- Контакты и расписание настраиваются в личном чате с ботом. Ролик берётся из сохранённых ссылок или из доступных ссылок в веб-ленте TikTok.
+- Если настроено поле ввода сообщений, бот отправляет ссылку с датой текстом и заново открывает переписку для проверки. Конфигурации без поля ввода используют стандартное окно «Поделиться».
+- Бот ведёт отдельные счётчики для серии TikTok и для последовательных дней с подтверждённой отправкой. Если TikTok не показывает серию в веб-версии, бот помечает её как недоступную. Для продолжения серии TikTok учитывает обмен сообщениями. [Справка TikTok о сериях](https://support.tiktok.com/ru/using-tiktok/messaging-and-notifications/streaks)
+- Для каждого контакта бот записывает одну автоматическую попытку отправки в день. Если результат отправки не удалось подтвердить, повторной автоматической попытки в тот же день не будет.
+- Состояние хранится в зашифрованном локальном файле. Для входа можно использовать импорт cookies или постоянный профиль Chromium.
 
-- Accepts several TikTok contacts via an inline Telegram keyboard.
-- Uses the same video for all selected contacts on a given day. It chooses from your saved links when available, or from the visible video links on the TikTok web feed.
-- With the Messages selectors configured, scheduled deliveries send the video URL and date as text. The bot reopens the recipient’s conversation to check for that outgoing message. Older selector configurations without a text composer use the native share dialog. A per-recipient daily record prevents automatic duplicate attempts after an uncertain send.
-- Reports the observed TikTok streak and the bot's consecutive confirmed sending days. A failed or unsupported web reading is displayed as unavailable. TikTok documents streaks as an exchange of messages, so a delivery by itself does not establish that the streak continued. [TikTok streaks](https://support.tiktok.com/en/using-tiktok/messaging-and-notifications/streaks)
-- Stores state in an encrypted local file on a VPS or in a private Cloud Storage bucket on Cloud Run. VPS deployments can also use a persistent Chromium profile for interactive sign-in.
+## Запуск на VPS с Docker
 
-## Telegram commands
+Создайте Telegram-бота через BotFather и откройте с ним личный чат. Для настройки понадобится ваш числовой Telegram ID из поля `message.from.id` в обновлении Bot API. Если токен уже использовался с вебхуком, удалите вебхук перед запуском: приложение получает обновления через long polling. Используйте один экземпляр приложения на токен. [Документация Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
 
-| Command | Action |
-| --- | --- |
-| `/auth` | On a VPS, issue a one-time code to import your TikTok cookies through an SSH-forwarded form. |
-| `/add @handle` | Add a contact. Existing conversations must be visible in TikTok Messages. |
-| `/people` | Toggle any combination of contacts for delivery and streak checks. |
-| `/remove @handle` | Hide a contact and stop sending to it. Its delivery history is retained. |
-| `/video <URL>` | Save a full `https://www.tiktok.com/@author/video/123` URL. |
-| `/unvideo <URL>`, `/videos` | Remove a link or show the first 20 saved links. |
-| `/time HH:MM` | Set a shared daily delivery time in the configured time zone. |
-| `/test [@handle]` | Send one test text with a unique marker to an existing chat. The handle can be omitted when exactly one contact is selected. The bot reports success only if the message is visible in the history of a fresh browser session. |
-| `/testvideo [@handle] [URL]` | Send the URL as plain text in Messages. If the same link is already visible in the recipient’s outgoing history, the bot reports it and skips sending. Omit the URL to choose a video from the feed. |
-| `/check` | Request a fresh streak reading for selected chats on the next scheduler tick. |
-| `/status` | Show the most recent reading, its time, and sending history for selected chats. |
-| `/pause` | Stop scheduling new sends. Streak checks remain available. A send already in progress can finish. |
-
-## Verify your TikTok web UI
-
-Install Rust 1.93 or later and matching versions of Chrome or Chromium and ChromeDriver. ChromeDriver must be on your path or set in `CHROMEDRIVER`. Optionally set `CHROME_BIN` to the browser executable.
-
-Copy [selectors.example.json](selectors.example.json) to `selectors.json` and replace the example values with CSS selectors for your TikTok web UI. Use Chrome DevTools to inspect a signed-in chat and the share dialog. Prefer stable semantic attributes or data attributes over generated CSS classes.
-
-| Selector | What it must match |
-| --- | --- |
-| `signed_in` | One visible element on the authenticated Messages screen. |
-| `chat_row`, `chat_header` | Conversation rows and the active conversation header. Both require a link to the exact profile or a trusted username field. |
-| `handle_field` | Optional selector, relative to a row or header with no profile link. Match the field TikTok uses for the actual `@handle`. A display name is not a trusted handle. |
-| `streak_badge`, `no_streak` | Relative to the active chat header. Match the badge containing a single day count. Set the optional `no_streak` only if TikTok actually exposes an explicit absence marker. |
-| `share_button`, `share_dialog` | The button that opens native sharing on a video and the dialog it opens. |
-| `share_search` | Optional recipient search input inside the dialog. |
-| `recipient_row`, `recipient_selected` | Rows inside the dialog that expose the exact handle and the set of checked recipient rows or chips. Exactly one checked recipient must expose the target handle. |
-| `send_button` | One send button inside the share dialog. |
-| `profile_lookup` | Optional selectors for the verified handle and Message button on a profile. Useful when the chat list shows display names only. The opened chat still has to expose the same exact handle. |
-| `text_input`, `text_send_button`, `outgoing_text` | Message composer, optional send button, and outgoing message body for text and video links. When the send button is omitted, the bot presses Enter. |
-| `outgoing_message`, `message_id_attribute` | The verified conversation's visible outgoing message rows and a stable, unique per-message `id` or `data-*` attribute. A shared card must expose an anchor to the full video URL. |
-
-Probe one chat and optionally test selecting a recipient in the share dialog before deployment. The probe opens a browser and waits for you to sign in. It stops before sending.
-
-```sh
-TIKTOK_SELECTORS_FILE=selectors.json cargo run --locked -- probe @friend \
-  'https://www.tiktok.com/@author/video/123'
-```
-
-If TikTok exposes only display names or the streak is mobile-only for your account, those browser features cannot be verified by this bot. If forwarded cards have no usable link or stable message ID, the bot can report an attempt as unconfirmed even when the video was delivered.
-
-## Deploy on Google Cloud
-
-Create a Telegram bot with [BotFather](https://core.telegram.org/bots/features#botfather), open its private chat, and identify your numeric Telegram user ID from a Bot API update. Set up a Google Cloud project with billing and the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install). Use an available Cloud Scheduler location for `REGION`. The app and build use the included Dockerfile.
-
-```sh
-PROJECT_ID=your-project-id
-REGION=europe-west1
-STATE_BUCKET=your-globally-unique-private-bucket
-SERVICE=autotiktok-repost
-TELEGRAM_OWNER_ID=12345678
-RUN_ACCOUNT="autotiktok-run@${PROJECT_ID}.iam.gserviceaccount.com"
-
-gcloud config set project "$PROJECT_ID"
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
-  artifactregistry.googleapis.com secretmanager.googleapis.com \
-  cloudscheduler.googleapis.com storage.googleapis.com
-gcloud iam service-accounts create autotiktok-run
-gcloud storage buckets create "gs://$STATE_BUCKET" \
-  --location="$REGION" --uniform-bucket-level-access --public-access-prevention
-gcloud storage buckets add-iam-policy-binding "gs://$STATE_BUCKET" \
-  --member="serviceAccount:$RUN_ACCOUNT" --role=roles/storage.objectUser
-```
-
-Create the Secret Manager entries. Supply the Telegram token through your shell or a password manager and keep temporary secret files out of the checkout. The encryption key must decode to 32 bytes. Keep a backup of it.
-
-```sh
-umask 077
-read -rs BOT_TOKEN
-WEBHOOK_SECRET=$(openssl rand -hex 32)
-SCHEDULER_SECRET=$(openssl rand -hex 32)
-ADMIN_SECRET=$(openssl rand -hex 32)
-STATE_KEY=$(openssl rand -base64 32)
-
-printf '%s' "$BOT_TOKEN" | gcloud secrets create autotiktok-bot --data-file=-
-printf '%s' "$WEBHOOK_SECRET" | gcloud secrets create autotiktok-webhook --data-file=-
-printf '%s' "$SCHEDULER_SECRET" | gcloud secrets create autotiktok-scheduler --data-file=-
-printf '%s' "$ADMIN_SECRET" | gcloud secrets create autotiktok-admin --data-file=-
-printf '%s' "$STATE_KEY" | gcloud secrets create autotiktok-key --data-file=-
-gcloud secrets create autotiktok-selectors --data-file=selectors.json
-
-for secret in bot webhook scheduler admin key selectors; do
-  gcloud secrets add-iam-policy-binding "autotiktok-$secret" \
-    --member="serviceAccount:$RUN_ACCOUNT" --role=roles/secretmanager.secretAccessor
-done
-```
-
-Deploy the service. Cloud Run accepts public ingress for the Telegram webhook. The app authenticates each sensitive endpoint with a separate token and restricts Telegram actions to the configured private user.
-
-```sh
-gcloud run deploy "$SERVICE" --source=. --region="$REGION" \
-  --service-account="$RUN_ACCOUNT" --allow-unauthenticated \
-  --min-instances=0 --max-instances=2 --memory=2Gi --cpu=1 --timeout=540s \
-  --set-env-vars="STATE_BUCKET=$STATE_BUCKET,TELEGRAM_OWNER_ID=$TELEGRAM_OWNER_ID,BOT_TIMEZONE=Etc/UTC" \
-  --set-secrets=BOT_TOKEN=autotiktok-bot:1,WEBHOOK_SECRET=autotiktok-webhook:1,SCHEDULER_SECRET=autotiktok-scheduler:1,ADMIN_SECRET=autotiktok-admin:1,STATE_KEY=autotiktok-key:1,TIKTOK_SELECTORS=autotiktok-selectors:1
-
-SERVICE_URL=$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')
-
-curl --silent --show-error --fail-with-body --config - <<CONFIG
-url = "https://api.telegram.org/bot${BOT_TOKEN}/setWebhook"
-data-urlencode = "url=${SERVICE_URL}/telegram"
-data-urlencode = "secret_token=${WEBHOOK_SECRET}"
-data-urlencode = "allowed_updates=[\"message\",\"callback_query\"]"
-CONFIG
-
-gcloud scheduler jobs create http autotiktok-tick --location="$REGION" \
-  --schedule='* * * * *' --time-zone=Etc/UTC --uri="$SERVICE_URL/tick" \
-  --http-method=POST --attempt-deadline=540s \
-  --headers="X-AutoTikTok-Scheduler-Token=$SCHEDULER_SECRET"
-```
-
-[Deploy from source](https://cloud.google.com/run/docs/deploying-source-code) · [Cloud Scheduler HTTP jobs](https://cloud.google.com/sdk/gcloud/reference/scheduler/jobs/create/http) · [Cloud Storage generation preconditions](https://cloud.google.com/storage/docs/request-preconditions)
-
-### Link TikTok and run a smoke check
-
-```sh
-ADMIN_SECRET="$ADMIN_SECRET" cargo run --locked -- capture "$SERVICE_URL"
-```
-
-Sign in in the browser that opens, go to Messages and press Enter in the terminal. The Rust client sends only TikTok cookies to the HTTPS service and does not create a cookie export file. Importing while a job is active returns HTTP 409. Repeat after the current job ends.
-
-Send `/add @friend`, enable the contact in `/people`, and use `/check` before setting a delivery time. A successful read produces a Telegram report. Then schedule one consenting test contact, add a known video with `/video`, and confirm both the resulting message and streak in TikTok. You can later enable more contacts. A scheduler tick up to 15 minutes after the scheduled local time can still start that day's job.
-
-If TikTok expires the session or requires interactive verification, the bot reports that Messages could not be opened. Repeat the interactive capture after resolving it. To remove the stored cookies, send an authenticated `DELETE` to `/admin/session` with the `X-AutoTikTok-Admin-Token` header and separately revoke the web session in TikTok.
-
-## Deploy to a VPS with Docker
-
-Build the image with `docker build -t autotiktok-repost .`. Set `STATE_FILE=/data/state.bin` to enable VPS mode. The bot uses Telegram long polling and its own scheduler. Use a single running instance per bot token and remove any existing Telegram webhook before enabling polling.
-
-Clone the repository and prepare the deployment directory on the VPS:
+Клонируйте репозиторий на VPS и соберите образ:
 
 ```sh
 git clone https://github.com/xdshkaaa/autotiktok-repost.git
 cd autotiktok-repost
 docker build -t autotiktok-repost .
+```
 
+Подготовьте каталог с настройками и постоянный том:
+
+```sh
 sudo install -d -m 0755 /opt/autotiktok
 sudo install -d -m 0700 -o 10001 /opt/autotiktok/state
 sudo install -m 0600 .env.example /opt/autotiktok/bot.env
 sudo install -m 0644 selectors.example.json /opt/autotiktok/selectors.json
 ```
 
-Fill in the environment file and replace the example selectors before starting. Generate an independent value with `openssl rand -hex 32` for each of the three endpoint secrets and use `openssl rand -base64 32` for `STATE_KEY`. Set `AUTH_SSH_TARGET` and `BOT_TIMEZONE` for your deployment. Run Docker with the privileges needed to read the private environment file.
+Заполните `/opt/autotiktok/bot.env`. Для каждого из трёх секретов используйте отдельное значение из `openssl rand -hex 32`. Ключ для `STATE_KEY` создайте через `openssl rand -base64 32` и храните его резервную копию отдельно от файла состояния. Укажите свой `AUTH_SSH_TARGET` и часовой пояс `BOT_TIMEZONE`. Замените примеры в `/opt/autotiktok/selectors.json` на [селекторы вашей веб-версии TikTok](#селекторы-tiktok).
 
 ```sh
 sudo docker run -d --name autotiktok-repost --restart unless-stopped --init \
@@ -173,35 +45,87 @@ sudo docker run -d --name autotiktok-repost --restart unless-stopped --init \
   -p 127.0.0.1:18780:8080 autotiktok-repost
 ```
 
-Run `curl --fail http://127.0.0.1:18780/health` on the VPS, then `sudo docker exec autotiktok-repost autotiktok-repost doctor` to verify that Chromium and ChromeDriver start. The health endpoint checks HTTP availability. The bot's startup logs show when Telegram long polling connects.
+Проверьте доступность HTTP и запуск Chromium с ChromeDriver на VPS:
 
-Set `AUTH_SSH_TARGET` to the SSH destination for your VPS, for example `user@your-vps`. Send `/auth` in the owner's private Telegram chat and follow its SSH tunnel instructions. On the forwarded local `/auth` page, paste the one-time code and TikTok cookie JSON, or a `name=value; name=value` Cookie header. The code expires after ten minutes and successful import consumes it. Afterward, use `/check` to verify the TikTok web UI and selectors.
+```sh
+curl --fail http://127.0.0.1:18780/health
+sudo docker exec autotiktok-repost autotiktok-repost doctor
+sudo docker logs --tail 30 autotiktok-repost
+```
 
-The CLI browser capture also works on the same tunnel:
+После подключения к Telegram в логах появится `Telegram long polling connected`.
+
+### Подключение TikTok
+
+Отправьте `/auth` боту в личном чате. Бот выдаст одноразовый код на десять минут и команду для SSH-туннеля. Откройте локальную страницу `http://127.0.0.1:18780/auth` и вставьте код и cookies в формате JSON или `name=value; name=value`.
+
+Cookies также можно перенести напрямую из локального браузера через этот же туннель. Для команды `capture` понадобятся Rust, Chrome или Chromium и совместимый ChromeDriver на компьютере с графическим интерфейсом:
 
 ```sh
 ssh -N -L 127.0.0.1:18780:127.0.0.1:18780 user@your-vps
-# In another terminal, with ADMIN_SECRET already set securely:
+# В другом терминале, с ADMIN_SECRET в окружении
 cargo run --locked -- capture http://127.0.0.1:18780
 ```
 
-### Manual TikTok verification on a VPS
+Войдите в TikTok в открывшемся браузере, перейдите в Messages и нажмите Enter в терминале. Команда передаёт cookies напрямую через туннель.
 
-Set `VERIFICATION_ORIGIN` to an HTTPS origin such as `https://verify.example.com`. Add `-p 127.0.0.1:18781:8081` to the Docker run command and configure the HTTPS proxy for that hostname to forward WebSockets and HTTP to `127.0.0.1:18781`. The admin and cookie import endpoints continue to use port `8080`. The container includes Xvfb, x11vnc and noVNC.
+Добавьте один существующий контакт через `/add @friend`, выберите его через `/people` и выполните `/check`. Сверьте результат с веб-версией TikTok. Затем отправьте пробную ссылку через `/testvideo` согласному контакту и проверьте историю чата. После этого установите ежедневное время командой `/time`. Планировщик может начать работу в течение 15 минут после заданного времени.
 
-Set `TIKTOK_PROFILE=/data/chromium` to replace cookie import with direct login via noVNC. Store the profile on a private persistent mount. Send `/auth`, follow the one-time link, and sign in on TikTok's own page. The bot opens Messages and checks that login survives restarting Chromium. Existing delivery automation is paused when this mode is first enabled and each time a fresh login is requested. Set a new time with `/time` after login if you want to resume it.
+### Вход и ручная верификация в браузере
 
-When `/test` encounters a TikTok CAPTCHA, the owner receives a link valid for ten minutes and one browser connection. It shows the original isolated Chromium window for manual input. Passing the verification closes access, saves the session, and allows the pending test to resume. After expiration or a lost connection, start a fresh test once the previous attempt finishes.
+Для встроенного окна ручной верификации задайте `VERIFICATION_ORIGIN`, например `https://verify.example.com`. При создании контейнера добавьте `-p 127.0.0.1:18781:8081`. Настройте HTTPS-прокси на этом домене для передачи HTTP и WebSocket на `127.0.0.1:18781`. Служебный порт `18780` оставьте на loopback для SSH-туннеля. Xvfb, x11vnc и noVNC уже входят в образ.
 
-## Development
+Чтобы входить напрямую через окно браузера, задайте `TIKTOK_PROFILE=/data/chromium`. В режиме постоянного профиля команда `/auth` выдаёт одноразовую ссылку. Войдите на странице TikTok. Бот откроет Messages и проверит, что вход сохранился после перезапуска Chromium. При переходе в этот режим и при запросе нового входа расписание сбрасывается. После входа его можно настроить заново через `/time`.
+
+Если во время `/test` TikTok попросит пройти CAPTCHA, бот пришлёт ссылку на окно текущего браузера. Ссылка действует десять минут и допускает одно подключение. После ручной проверки бот закроет доступ к окну и продолжит тест. Если ссылка истекла или соединение прервалось, дождитесь окончания попытки и повторите тест.
+
+## Команды Telegram
+
+| Команда | Действие |
+| --- | --- |
+| `/auth` | Подключить TikTok через одноразовый код или окно браузера, в зависимости от конфигурации. |
+| `/add @handle` | Добавить контакт. Переписка должна быть доступна в веб-версии TikTok Messages. |
+| `/people` | Выбрать контакты для отправки и проверки серий. |
+| `/remove @handle` | Убрать контакт из списка и остановить отправку ему. История отправок сохраняется. |
+| `/video <URL>` | Сохранить ссылку на ролик, например `https://www.tiktok.com/@author/video/123`. |
+| `/unvideo <URL>`, `/videos` | Удалить ссылку или показать первые 20 сохранённых ссылок. |
+| `/time HH:MM` | Установить ежедневное время отправки в часовом поясе `BOT_TIMEZONE`. |
+| `/test [@handle]` | Отправить пробное сообщение с уникальной меткой. Если выбран ровно один контакт, его можно не указывать. Бот подтверждает результат по истории в новой сессии браузера. |
+| `/testvideo [@handle] [URL]` | Отправить ссылку текстом. Если она уже видна в исходящих сообщениях, бот сообщит об этом и пропустит отправку. Без ссылки бот выберет ролик из ленты. |
+| `/check` | Запросить проверку серий для выбранных чатов. |
+| `/status` | Показать последнее чтение серий, время проверки и историю отправок. |
+| `/pause` | Остановить новые отправки по расписанию. Текущая попытка может завершиться. Проверка серий остаётся доступной. |
+
+## Селекторы TikTok
+
+Значения в [selectors.example.json](selectors.example.json) показывают структуру файла. Замените их CSS-селекторами из своей веб-версии TikTok. В Chrome DevTools проверьте авторизованный экран Messages, переписку и окно «Поделиться». Предпочитайте устойчивые семантические атрибуты или `data-*`.
+
+| Поля | Что должно совпасть |
+| --- | --- |
+| `signed_in` | Один видимый элемент экрана Messages после входа. |
+| `chat_row`, `chat_header` | Строки списка чатов и заголовок открытого чата. Должна быть ссылка на точный профиль или поле с реальным `@handle`. |
+| `handle_field` | Необязательный селектор поля с реальным `@handle` относительно строки или заголовка без ссылки на профиль. Отображаемого имени для проверки недостаточно. |
+| `streak_badge`, `no_streak` | Селекторы относительно заголовка текущего чата. Значок серии должен содержать одно число дней. `no_streak` задавайте, если в DOM есть явный признак отсутствия серии. |
+| `share_button`, `share_dialog` | Кнопка «Поделиться» на ролике и открывшееся окно. |
+| `share_search` | Необязательное поле поиска получателей в окне «Поделиться». |
+| `recipient_row`, `recipient_selected` | Строки получателей с точным `@handle` и выбранные получатели. Для отправки должен быть выбран ровно один нужный контакт. |
+| `send_button` | Одна кнопка отправки в окне «Поделиться». |
+| `profile_lookup` | Необязательные селекторы для проверки `@handle` и кнопки сообщения в профиле. Открытая переписка также должна показывать тот же `@handle`. |
+| `text_input`, `text_send_button`, `outgoing_text` | Поле ввода, необязательная кнопка отправки и тело исходящего сообщения. Без кнопки бот использует Enter. |
+| `outgoing_text_direction` | Необязательный селектор, подтверждающий, что найденный текст принадлежит исходящему сообщению. |
+| `outgoing_message`, `message_id_attribute` | Строки исходящих сообщений и устойчивый уникальный `id` или `data-*` атрибут каждого сообщения. В карточке ролика должна быть ссылка на полный URL. |
+
+Для проверки без отправки скопируйте готовый файл в `selectors.json` на компьютере с Rust, Chrome или Chromium и совместимым ChromeDriver:
 
 ```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-docker build --platform linux/amd64 -t autotiktok-repost .
+TIKTOK_SELECTORS_FILE=selectors.json cargo run --locked -- probe @friend \
+  'https://www.tiktok.com/@author/video/123'
 ```
 
-The implementation uses the web UI, whose controls, availability and applicable platform rules may change. The project is unaffiliated with TikTok or Telegram. See [SECURITY.md](SECURITY.md) for reporting and secret handling.
+Команда открывает браузер и ждёт входа. Она может проверить выбор получателя в окне «Поделиться» и останавливается до отправки. Если TikTok показывает только отображаемое имя или скрывает серию в браузере, соответствующая проверка недоступна. Если в карточке нет ссылки или устойчивого ID, удачная отправка может остаться неподтверждённой.
 
-MIT licensed. See [LICENSE](LICENSE).
+## Разработка и лицензия
+
+Команды локальной проверки описаны в [гайде для агента](AGENTS.md). О хранении сессий и сообщениях об уязвимостях читайте в [SECURITY.md](SECURITY.md).
+
+Проект использует веб-интерфейс TikTok и не связан с TikTok или Telegram. Лицензия [MIT](LICENSE).

@@ -1,37 +1,39 @@
-# Host and configuration requirements
+# Требования к хосту и настройкам
 
-## Choose a host
+## Хост
 
-| Requirement | VPS with Docker | Google Cloud Run |
-| --- | --- | --- |
-| Compute | Start with a Linux x86-64 VPS, 2 vCPUs, 2 GiB RAM and 10 GiB of free disk for the Docker build, runtime image and browser data. These are starting estimates. | The deployment example uses 1 vCPU, 2 GiB RAM and a 540-second request timeout. The included Dockerfile installs the browser and driver. |
-| Scheduling | Keep one container running per bot token. The app polls Telegram and schedules work internally. | Cloud Scheduler sends an authenticated POST to `/tick` every minute. |
-| Persistent storage | Mount a private host directory at `/data`. The process runs as UID 10001, which needs write access to this directory. | Use a private Cloud Storage bucket and give the Cloud Run service account access to its objects. Enable Cloud Build, Artifact Registry, Secret Manager and Cloud Scheduler in a project with billing. |
-| Network | Allow outbound HTTPS to Telegram and TikTok. Use SSH for the loopback admin port. The optional verification viewer needs a separate HTTPS origin, a certificate and a WebSocket-capable reverse proxy. | Allow outbound HTTPS to TikTok, Telegram and Cloud Storage. The Telegram webhook needs access to the Cloud Run HTTPS endpoint. |
-
-Use the [VPS setup](README.md#deploy-to-a-vps-with-docker) or the [Cloud Run setup](README.md#deploy-on-google-cloud) for commands. On a VPS you'll also need SSH access and permissions to run Docker and prepare the mounted directory. Docker includes the Chromium runtime. For native development, interactive `probe` and cookie `capture`, install Rust and Cargo 1.93 or later, a matching Chrome or Chromium and ChromeDriver pair, and access to a graphical desktop for interactive sign-in. Native VPS deployments need a Unix host.
-
-## Accounts and browser configuration
-
-- Create a Telegram bot, get its token and determine the numeric user ID of its owner. Start a private chat with the bot from that account.
-- Use a TikTok account that can access TikTok Messages in a browser and has existing conversations with the selected contacts.
-- Create a private selector configuration from [selectors.example.json](selectors.example.json). Verify it against the signed-in web UI before scheduling delivery. The included selectors are placeholders. [Selector setup and probe](README.md#verify-your-tiktok-web-ui)
-
-## Environment variables
-
-| Variable | Value |
+| Компонент | Требование |
 | --- | --- |
-| `BOT_TOKEN` | Telegram bot token from BotFather. |
-| `TELEGRAM_OWNER_ID` | Positive numeric Telegram user ID. |
-| `STATE_KEY` | Base64-encoded 32-byte encryption key. Back it up separately from the state. |
-| `ADMIN_SECRET`, `WEBHOOK_SECRET`, `SCHEDULER_SECRET` | Three distinct secrets of 24–256 ASCII letters, digits, underscores or hyphens. All three are required in both deployment modes. |
-| `STATE_FILE` or `STATE_BUCKET` | An absolute local state path enables VPS mode. Without it, the app uses the configured Cloud Storage bucket. |
-| `TIKTOK_SELECTORS_FILE` or `TIKTOK_SELECTORS` | Path to the selector JSON file, or the JSON itself as an environment variable. The file takes precedence when both are set. |
-| `BOT_TIMEZONE` | IANA time zone for `/time` and delivery dates. Defaults to `Etc/UTC`. Set the intended time zone before reusing a deployment with an existing schedule. |
-| `PORT` | App HTTP port. Defaults to `8080`. Keep `8080` for the supplied VPS port mapping and SSH instructions. |
-| `VPS_CONTAINER` | Set to `1` for the supplied VPS container. Publish its ports on host loopback. |
-| `AUTH_SSH_TARGET` | Operator's SSH destination in `user@host` form for the VPS cookie import instructions. |
-| `VERIFICATION_ORIGIN`, `TIKTOK_PROFILE` | Optional VPS settings. Provide an HTTPS origin for manual verification on port `8081`. Set an absolute persistent profile path to enable direct browser sign-in. |
-| `CHROME_BIN`, `CHROMEDRIVER`, `NOVNC_ASSETS` | Optional runtime path overrides. The image provides its own Chromium, ChromeDriver and noVNC assets. |
+| ОС и архитектура | Linux x86-64 с Docker. Образ включает Chromium, совместимый ChromeDriver, Xvfb, x11vnc и noVNC. |
+| Ресурсы | Для начала выделите 2 vCPU, 2 ГиБ RAM и 10 ГиБ свободного диска для сборки образа, контейнера и данных браузера. Это ориентир, фактическое потребление зависит от браузера и нагрузки. |
+| Хранение | Постоянный каталог, подключённый к `/data`. Владелец каталога на хосте — UID 10001, под которым работает контейнер. |
+| Сеть | Исходящий HTTPS к Telegram и TikTok. Для импорта cookies нужен SSH-доступ к хосту. Служебный порт `18780` слушает только loopback хоста. |
+| Ручная верификация | Опционально. Отдельный HTTPS-домен с сертификатом и обратным прокси, который поддерживает WebSocket. Прокси направляет трафик на loopback-порт `18781`. |
+| Эксплуатация | Один постоянно работающий контейнер на один токен Telegram-бота. Планировщик встроен в приложение. |
 
-Use [.env.example](.env.example) as a template for a private Docker environment file. Set environment variables through your deployment configuration. The binary reads them from its environment. Keep real credentials, session cookies, profiles and state files outside the checkout. [Security and secret handling](SECURITY.md)
+На хосте также нужны Git для клонирования, OpenSSL для генерации ключа и секретов и права на запуск Docker и подготовку каталога данных. Для локальной разработки и команд `probe` и `capture` установите Rust и Cargo версии 1.93 или новее, Chrome или Chromium и совместимый ChromeDriver. Для интерактивного входа нужен графический сеанс. [Инструкция по запуску](README.md#запуск-на-vps-с-docker)
+
+## Что подготовить
+
+- Токен Telegram-бота и числовой ID владельца. Владелец должен открыть личный чат с ботом.
+- Аккаунт TikTok с доступом к веб-версии Messages и существующими переписками с нужными контактами.
+- Собственные CSS-селекторы на основе [selectors.example.json](selectors.example.json). Проверьте их перед включением отправки. [Настройка селекторов](README.md#селекторы-tiktok)
+
+## Переменные окружения
+
+| Переменная | Значение |
+| --- | --- |
+| `BOT_TOKEN` | Токен, выданный BotFather. |
+| `TELEGRAM_OWNER_ID` | Положительный числовой ID владельца. |
+| `STATE_KEY` | 32-байтовый ключ в Base64. Храните резервную копию отдельно от файла состояния. |
+| `ADMIN_SECRET`, `WEBHOOK_SECRET`, `SCHEDULER_SECRET` | Три разных обязательных значения длиной 24–256 символов. Допустимы латинские буквы, цифры, дефис и подчёркивание. |
+| `STATE_FILE` | Абсолютный путь к локальному файлу состояния. В примере используется `/data/state.bin`. |
+| `TIKTOK_SELECTORS_FILE`, `TIKTOK_SELECTORS` | Путь к JSON-файлу селекторов или сам JSON. Путь имеет приоритет. |
+| `BOT_TIMEZONE` | Часовой пояс IANA для команды `/time` и подсчёта дат доставки. По умолчанию `Etc/UTC`. При переносе установки с сохранённым расписанием явно задайте её прежний часовой пояс. |
+| `PORT` | Служебный порт приложения. Оставьте `8080` для приведённого в README перенаправления Docker. |
+| `VPS_CONTAINER` | Установите `1` для запуска контейнера по инструкции. |
+| `AUTH_SSH_TARGET` | Адрес SSH в формате `user@host`, который бот подставляет в команду туннеля. |
+| `VERIFICATION_ORIGIN`, `TIKTOK_PROFILE` | Опционально. HTTPS-адрес для ручной верификации и абсолютный путь к постоянному профилю Chromium для прямого входа. |
+| `CHROME_BIN`, `CHROMEDRIVER`, `NOVNC_ASSETS` | Опциональные пути к браузеру, драйверу и файлам noVNC. В образе есть настройки по умолчанию. |
+
+Возьмите [.env.example](.env.example) за основу закрытого файла настроек Docker. Храните рабочие токены, ключи, cookies, профиль браузера и файл состояния вне репозитория. [Политика безопасности](SECURITY.md)

@@ -1,28 +1,28 @@
-# Guide for coding agents
+# Гайд для агентов
 
-AutoTikTok Repost is a Rust Telegram bot that schedules TikTok messages and checks delivery and streaks through the signed-in web UI. Review [README.md](README.md), [REQUIREMENTS.md](REQUIREMENTS.md) and [SECURITY.md](SECURITY.md) before changing deployment or browser behavior.
+AutoTikTok Repost — Telegram-бот на Rust, который отправляет ссылки на TikTok по расписанию и проверяет отправки и серии в веб-версии TikTok. Перед изменением запуска или браузерных сценариев прочитайте [README.md](README.md), [REQUIREMENTS.md](REQUIREMENTS.md) и [SECURITY.md](SECURITY.md).
 
-## Where to work
+## Карта проекта
 
-| File | Responsibility |
+| Файл | Ответственность |
 | --- | --- |
-| `src/main.rs` | CLI, Telegram commands, Axum routes, scheduler and job orchestration. |
-| `src/model.rs` | State types, link validation and delivery records. |
-| `src/store.rs` | Encryption, local state lock and Cloud Storage generation checks. |
-| `src/browser.rs` | ChromeDriver session lifecycle, selectors, exact recipient matching and delivery checks. |
-| `src/auth.rs` | VPS cookie import and one-use codes. |
-| `src/verification.rs` | Owner-driven verification sessions and WebSocket forwarding. |
+| `src/main.rs` | CLI, команды Telegram, маршруты Axum, планировщик и выполнение задач. |
+| `src/model.rs` | Модель состояния, проверка ссылок и записи об отправках. |
+| `src/store.rs` | Шифрование, блокировка локального состояния и проверка версий объектов в хранилище. |
+| `src/browser.rs` | Сессии ChromeDriver, селекторы, проверка получателя и подтверждение отправки. |
+| `src/auth.rs` | Импорт cookies и одноразовые коды. |
+| `src/verification.rs` | Ручная верификация владельцем и передача WebSocket-соединений. |
 
-## Invariants
+## Что сохранять при изменениях
 
-- Keep Telegram commands and callbacks restricted to the configured owner in a private chat. Keep endpoint secrets distinct and keep the VPS admin endpoints behind SSH forwarding.
-- Treat bot tokens, endpoint secrets, encryption keys, cookies, browser profiles, state files, private messages and account identifiers as private. Use synthetic values and DOM fixtures in tests, logs, screenshots and issues.
-- Verify the exact TikTok handle before a send. Preserve the one-attempt-per-recipient-per-day record when submission is uncertain. Count a delivery as confirmed only after checking outgoing history.
-- Preserve the distinction between TikTok's observed streak and the bot's confirmed sending history. Report an unavailable reading when the page cannot verify it.
-- Test browser changes against synthetic fixtures first. Use `probe` to check selectors without submitting a message. Live checks that send messages require the operator's authorization and a consenting test recipient. Leave CAPTCHA and sign-in to the owner.
-- Preserve readability of existing encrypted state and selector files when changing stored types or configuration. Update the requirements and deployment steps when behavior changes.
+- Проверяйте, что команды и кнопки доступны только владельцу в личном чате с ботом. Используйте отдельные секреты для служебных маршрутов, доступ к которым на VPS идёт через SSH-туннель.
+- Храните токены, ключи, cookies, профили Chromium, состояние и личные данные вне репозитория. Для тестов, логов и скриншотов используйте синтетические данные.
+- До отправки подтверждайте точный `@handle`. Сохраняйте запись о попытке даже при неопределённом результате. Подтверждайте отправку по исходящему сообщению в истории.
+- Ведите серию TikTok отдельно от счётчика подтверждённых отправок. Если интерфейс не позволяет проверить серию, показывайте её как недоступную.
+- Начинайте проверку браузерных правок с синтетического DOM и команды `probe`, которая останавливается до отправки. Для тестовой отправки нужны разрешение владельца и согласие получателя. Вход и CAPTCHA проходит владелец.
+- Сохраняйте совместимость с существующим зашифрованным состоянием и конфигурациями селекторов. Если меняете требования или поведение при запуске, обновите документацию.
 
-## Checks
+## Локальные проверки
 
 ```sh
 cargo fmt --check
@@ -31,7 +31,7 @@ cargo test --locked
 docker build --platform linux/amd64 -t autotiktok-repost:test .
 ```
 
-For browser changes, run the existing ignored fixture test with a matching Chrome or Chromium and ChromeDriver pair:
+Для браузерных изменений запустите существующий тест с синтетическим DOM. Нужны Chrome или Chromium и совместимый ChromeDriver:
 
 ```sh
 cargo test --locked chromium_reads_the_recipient_streak_and_outgoing_video -- --ignored

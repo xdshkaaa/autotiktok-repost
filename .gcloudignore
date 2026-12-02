@@ -1,7 +1,0 @@
-**
-!Cargo.toml
-!Cargo.lock
-!src/
-!src/**
-!Dockerfile
-!selectors.example.json
