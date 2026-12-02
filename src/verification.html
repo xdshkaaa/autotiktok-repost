@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверка TikTok</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101015; color: #f5f5fa }
+  body { margin: 0 }
+  main { max-width: 90rem; margin: auto; padding: 1.25rem }
+  h1 { margin: 0 0 .4rem; font-size: 1.55rem }
+  p { color: #c9c9d6; margin: .4rem 0 1rem }
+  #screen { height: min(76vh, 60vw); min-height: 15rem; border: 1px solid #444459; border-radius: .6rem; overflow: hidden }
+  #screen[hidden] { display: none }
+</style>
+<main>
+<h1>Проверка TikTok</h1>
+<p id="status" role="status">Открой одноразовую ссылку из Telegram.</p>
+<div id="screen" hidden></div>
+</main>
+<script type="module" src="/viewer.js"></script>
+</html>

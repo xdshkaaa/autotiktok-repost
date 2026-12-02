@@ -1,0 +1,26 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: rustup toolchain install 1.93 --profile minimal --component rustfmt,clippy
+      - run: cargo +1.93 fmt --check
+      - run: cargo +1.93 clippy --locked --all-targets -- -D warnings
+      - run: cargo +1.93 test --locked
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: docker build --platform linux/amd64 --tag autotiktok-repost:test .
+      - run: >-
+          docker run --rm --init --cap-drop=ALL --security-opt=no-new-privileges
+          --read-only --tmpfs /tmp:rw,nosuid,nodev,size=256m --env HOME=/tmp
+          --env VPS_CONTAINER=1 autotiktok-repost:test autotiktok-repost doctor

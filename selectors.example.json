@@ -1,0 +1,21 @@
+{
+  "signed_in": "[data-example=conversation-list]",
+  "chat_row": "[data-example=conversation-row]",
+  "chat_header": "[data-example=conversation-header]",
+  "handle_field": null,
+  "streak_badge": "[data-example=streak-badge]",
+  "no_streak": null,
+  "share_button": "[data-example=share-button]",
+  "share_dialog": "[data-example=share-dialog]",
+  "recipient_row": "[data-example=recipient-row]",
+  "recipient_selected": "[data-example=recipient-row][aria-selected=true]",
+  "send_button": "[data-example=send]",
+  "outgoing_message": "[data-example=outgoing-message]",
+  "message_id_attribute": "data-message-id",
+  "share_search": null,
+  "text_input": "[data-example=message-composer]",
+  "text_send_button": null,
+  "outgoing_text": "[data-example=outgoing-text]",
+  "outgoing_text_direction": null,
+  "profile_lookup": null
+}

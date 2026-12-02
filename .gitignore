@@ -1,0 +1,14 @@
+/target/
+/.env
+/.env.*
+!/.env.example
+/secrets/
+/data/
+/selectors.json
+/bot.env
+*.pem
+*.key
+*.cookies.json
+state.bin
+state.lock
+*.state.bin
